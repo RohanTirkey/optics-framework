@@ -93,3 +93,41 @@ class TestDetectedErrorsBeforeTestCaseEvents:
         assert failures[0].get("message").startswith("ERR_SESSION | high")
         assert cases["Login"].find("failure") is None
         assert cases["Checkout"].find("failure") is None
+
+
+class TestSinglePassXmlFlush:
+    async def test_flush_writes_indented_utf8_xml_and_is_idempotent(self, tmp_path):
+        registry = JUnitHandlerRegistry()
+        sid = "flush-test"
+        registry.setup_junit_for_session(sid, _config(tmp_path))
+        handler = registry.get_handler(sid)
+
+        await handler.on_event(Event(
+            entity_type="test_case", entity_id="tc-1", name="Login",
+            status=EventStatus.RUNNING, extra={"session_id": sid}))
+        await handler.on_event(Event(
+            entity_type="module", entity_id="mod-1", name="Auth",
+            status=EventStatus.RUNNING, parent_id="tc-1", extra={"session_id": sid}))
+        await handler.on_event(Event(
+            entity_type="keyword", entity_id="kw-1", name="Enter Text",
+            status=EventStatus.PASS, parent_id="mod-1", args=["#user", "alice"],
+            logs=["entered user"], extra={"session_id": sid}))
+        await handler.on_event(Event(
+            entity_type="module", entity_id="mod-1", name="Auth",
+            status=EventStatus.PASS, parent_id="tc-1", extra={"session_id": sid}))
+        await handler.on_event(Event(
+            entity_type="test_case", entity_id="tc-1", name="Login",
+            status=EventStatus.PASS, extra={"session_id": sid}))
+
+        handler.flush()
+        first_xml = (tmp_path / "junit_output.xml").read_text(encoding="utf-8")
+        handler.flush()
+        second_xml = (tmp_path / "junit_output.xml").read_text(encoding="utf-8")
+        registry.cleanup_session(sid)
+
+        assert first_xml.startswith("<?xml version='1.0' encoding='utf-8'?>")
+        assert "\n  <testsuite " in first_xml
+        assert "\n    <testcase " in first_xml
+        assert first_xml == second_xml
+        root = ET.fromstring(first_xml)  # nosec B314
+        assert root.find("./testsuite/testcase/kw/kw/log").text == "entered user"

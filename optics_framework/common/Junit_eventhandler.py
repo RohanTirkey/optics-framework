@@ -3,7 +3,6 @@ import json
 import xml.etree.ElementTree as ET #nosec B405
 from pathlib import Path
 from typing import List, Dict, NamedTuple, Optional
-import xml.dom.minidom  #nosec B408
 import time
 from datetime import datetime
 import logging
@@ -391,13 +390,8 @@ class JUnitEventHandler(EventSubscriber):
             self.output_path.parent.mkdir(parents=True, exist_ok=True)
 
             _mask_tree(self.testsuites)
-            # Convert ElementTree to string
-            rough_string = ET.tostring(self.testsuites, encoding="utf-8")   #nosec B318
-            reparsed = xml.dom.minidom.parseString(rough_string) #nosec B318
-            pretty_xml = reparsed.toprettyxml(indent="  ")
-
-            with open(self.output_path, "w", encoding="utf-8") as f:
-                f.write(pretty_xml)
+            ET.indent(self.testsuites, space="  ")
+            ET.ElementTree(self.testsuites).write(self.output_path, encoding="utf-8", xml_declaration=True)
         except Exception as e:
             internal_logger.error(f"Failed to flush Robot-style XML: {str(e)}")
         self._flush_json()
